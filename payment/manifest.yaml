@@ -1,0 +1,104 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: payment
+  namespace: roboshop
+type: Opaque
+data:
+  AMQP_USER: "cm9ib3Nob3A="
+  AMQP_PASS: "cm9ib3Nob3AxMjM="
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payment
+  namespace: roboshop
+data:
+  CART_HOST: "cart"
+  CART_PORT: "8080"
+  USER_HOST: "user"
+  USER_PORT: "8080"
+  AMQP_HOST: "rabbitmq"   
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: roboshop
+  labels:
+    project: roboshop
+    component: payment
+    tire: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      project: roboshop
+      component: payment
+      tire: backend
+  template:
+    metadata:
+      labels:
+        project: roboshop
+        component: payment
+        tire: backend
+    spec:
+      containers:
+        - name: payment
+          image: vnreddy1234/payment:1.0.0
+          ports:
+            - name: pyPort
+              containerPort: 8080
+          # 1. Runs FIRST. Gives slow apps up to 300s (30 * 10s) to boot.
+          # Liveness and readiness probes are paused until this passes once.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: pyPort
+            periodSeconds: 10
+            failureThreshold: 30
+            timeoutSeconds: 2
+
+          # 2. Runs AFTER startupProbe passes. Controls Service traffic.
+          # If this fails 3 times, the Pod is removed from LoadBalancer/Service endpoints.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: pyPort
+            initialDelaySeconds: 0
+            periodSeconds: 5
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 2
+
+          # 3. Runs AFTER startupProbe passes. Detects deadlocks/crashes.
+          # If this fails 3 times, Kubernetes kills and restarts the container.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: pyPort
+            initialDelaySeconds: 0
+            periodSeconds: 10
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 2    
+          envfFrom:
+            - configMapRef: 
+                name: payment
+            - secretRef: 
+                name: payment    
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: roboshop
+spec:
+  selector:
+    project: roboshop
+    component: payment
+    tire: backend
+  ports:
+    - protocol: TCP
+      port: 8080
+      targetPort: 8080                    

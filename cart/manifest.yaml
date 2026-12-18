@@ -1,0 +1,94 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cart
+  namespace: roboshop
+data:
+  REDIS_HOST: "redis"
+  CATALOGUE_HOST: "catalogue"
+  CATALOGUE_PORT: "8080"
+---
+apiVersion: apps/v1
+kind: Deployment
+matadata:
+  name: cart
+  namespace: roboshop
+  labels: 
+    project: roboshop
+    component: cart
+    tire: backend
+spec:
+  repicas: 1
+  selector:
+    matchLabels:
+      project: roboshop
+      component: cart
+      tire: backend
+  template:
+    metadata:
+    selector:  
+      project: roboshop
+      component: cart
+      tire: backend
+    spec:
+      containers:
+        - namae: cart
+          image: vnreddy1234/cart:1.0.0
+          ports:
+            - containerPort: 8080
+              name: cartPort
+          envFrom:
+            configMapRef:
+              name: cart
+          # 1. Runs FIRST. Gives slow apps up to 300s (30 * 10s) to boot.
+          # Liveness and readiness probes are paused until this passes once.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: cartPort
+            periodSeconds: 10
+            failureThreshold: 30
+            timeoutSeconds: 2
+
+          # 2. Runs AFTER startupProbe passes. Controls Service traffic.
+          # If this fails 3 times, the Pod is removed from LoadBalancer/Service endpoints.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: cartPort
+            initialDelaySeconds: 0
+            periodSeconds: 5
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 2
+
+          # 3. Runs AFTER startupProbe passes. Detects deadlocks/crashes.
+          # If this fails 3 times, Kubernetes kills and restarts the container.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: cartPort
+            initialDelaySeconds: 0
+            periodSeconds: 10
+            failureThreshold: 3
+            successThreshold: 1
+            timeoutSeconds: 2  
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart
+  namespace: roboshop
+  labels:
+    project: roboshop
+    component: cart
+    tire: backend
+spec:
+  ports:
+   - protocol: TCP
+     port: 8080
+     targetPort: 8080
+  selector:
+    project: roboshop
+    component: cart
+    tire: backend                                   
